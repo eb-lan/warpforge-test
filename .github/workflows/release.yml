@@ -91,10 +91,18 @@ jobs:
           cargo build --release --target "${{ matrix.rust_target }}"
           cp "target/${{ matrix.rust_target }}/release/warpforge-gui${{ matrix.ext }}" "../dist/"
 
+      - name: Run Rust GUI tests (native host)
+        if: (matrix.goarch == 'amd64' && runner.arch == 'X64') || (matrix.goarch == 'arm64' && runner.arch == 'ARM64')
+        shell: bash
+        working-directory: gui
+        run: |
+          TEST_DIR="$(python3 -c 'import os; print(os.path.abspath("../dist"))' 2>/dev/null || python -c 'import os; print(os.path.abspath("../dist"))')"
+          WARPFORGE_TEST_DIR="$TEST_DIR" cargo test --locked --target "${{ matrix.rust_target }}"
+
       - name: Package archive
         shell: bash
         run: |
-          cp dns-providers.json README.md dist/
+          cp dns-providers.json README.md LICENSE dist/
           if [[ "${{ matrix.archive }}" == *.zip ]]; then
             7z a -tzip "${{ matrix.archive }}" ./dist/*
           else

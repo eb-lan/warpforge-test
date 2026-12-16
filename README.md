@@ -72,3 +72,6 @@ sudo ./warpforge --bypass-mark 0xca6c
 - [amnezia-vpn/amneziawg-go](https://github.com/amnezia-vpn/amneziawg-go) — userspace-движок AmneziaWG и `netstack`
 - [vernette/warpscout](https://github.com/vernette/warpscout) — идея in-memory сканирования WARP через `netstack`, пулы WARP-подсетей и схема `I1`-профилей
 - `warp-generation-config.github.io` — пресеты и диапазоны рандомизации параметров AWG 3.0 / 3.1
+
+## Лицензия
+Проект распространяется под лицензией **GNU General Public License v3.0 (GPL-3.0)** — см. файл [LICENSE](LICENSE). Исходный код: https://github.com/kilobyt1/warpforge
