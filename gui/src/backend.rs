@@ -2,7 +2,15 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
+
+pub fn de_null_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de> + Default,
+{
+    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
+}
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Account {
@@ -99,22 +107,23 @@ pub struct RenderOptions {
 pub struct ProviderInfo {
     pub key: String,
     pub label: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_null_default")]
     pub host: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_null_default")]
     pub static_ips: Vec<String>,
+    #[serde(default, deserialize_with = "de_null_default")]
     pub standard: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_null_default")]
     pub note: String,
 }
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct EnvInfo {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_null_default")]
     pub active_vpn: Vec<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_null_default")]
     pub can_bypass_mark: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_null_default")]
     pub providers: Vec<ProviderInfo>,
 }
 
@@ -134,17 +143,18 @@ pub struct ServiceResult {
     pub key: String,
     pub label: String,
     pub category: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_null_default")]
     pub healthy_ips: Vec<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_null_default")]
     pub dead_ips: Vec<String>,
     pub total_nodes: usize,
     pub web_ms: i64,
     pub https_ms: i64,
     pub stab_ok: usize,
     pub stab_total: usize,
+    #[serde(default, deserialize_with = "de_null_default")]
     pub exit: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_null_default")]
     pub tags: Vec<String>,
 }
 
@@ -168,6 +178,7 @@ pub struct SmokeCheck {
 #[derive(Clone, Debug, Deserialize)]
 pub struct SmokeResponse {
     pub meta: SmokeMeta,
+    #[serde(default, deserialize_with = "de_null_default")]
     pub checks: Vec<SmokeCheck>,
 }
 
@@ -259,4 +270,49 @@ pub fn call_api<Req: Serialize, Resp: for<'de> Deserialize<'de>>(
 
     serde_json::from_str::<Resp>(&stdout)
         .map_err(|e| format!("JSON parse error ({subcmd}): {e}\n{stdout}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn env_info_tolerates_null_slices() {
+        let raw = r#"{
+            "active_vpn": null,
+            "can_bypass_mark": false,
+            "providers": [
+                {"key": "geohide", "label": "Geohide DNS", "static_ips": ["5.175.161.3"], "standard": false},
+                {"key": "wlrus", "label": "dns.wlrus.cfd", "host": "dns.wlrus.cfd"}
+            ]
+        }"#;
+        let info: EnvInfo = serde_json::from_str(raw).expect("EnvInfo must parse with null active_vpn");
+        assert!(info.active_vpn.is_empty());
+        assert_eq!(info.providers.len(), 2);
+        assert_eq!(info.providers[0].static_ips, vec!["5.175.161.3"]);
+        assert!(info.providers[1].static_ips.is_empty());
+        assert!(!info.providers[1].standard);
+    }
+
+    #[test]
+    fn service_result_tolerates_null_slices() {
+        let raw = r#"{
+            "key": "geohide",
+            "label": "Geohide DNS",
+            "category": "SmartDNS [IPv4-clean]",
+            "healthy_ips": null,
+            "dead_ips": null,
+            "total_nodes": 0,
+            "web_ms": 0,
+            "https_ms": 0,
+            "stab_ok": 0,
+            "stab_total": 0,
+            "exit": null,
+            "tags": null
+        }"#;
+        let svc: ServiceResult = serde_json::from_str(raw).expect("ServiceResult must parse null fields");
+        assert!(svc.healthy_ips.is_empty());
+        assert!(svc.dead_ips.is_empty());
+        assert!(svc.tags.is_empty());
+    }
 }

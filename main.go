@@ -673,11 +673,11 @@ func promptEndpointChoice(r *bufio.Reader, results []warp.EndpointResult) string
 }
 
 func detectActiveVPNInterfaces() []string {
+	active := make([]string, 0)
 	ifaces, err := net.Interfaces()
 	if err != nil {
-		return nil
+		return active
 	}
-	var active []string
 	for _, ifi := range ifaces {
 		if ifi.Flags&net.FlagUp == 0 {
 			continue

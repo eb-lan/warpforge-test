@@ -329,6 +329,7 @@ impl WarpForgeApp {
         }
         #[derive(serde::Deserialize)]
         struct Resp {
+            #[serde(default, deserialize_with = "backend::de_null_default")]
             endpoints: Vec<EndpointResult>,
         }
 
@@ -387,6 +388,7 @@ impl WarpForgeApp {
         }
         #[derive(serde::Deserialize)]
         struct Resp {
+            #[serde(default, deserialize_with = "backend::de_null_default")]
             services: Vec<ServiceResult>,
         }
 
@@ -595,23 +597,36 @@ impl WarpForgeApp {
                 }
                 TaskResult::Preset(Ok(new_obf), i1_only) => {
                     self.busy = None;
+                    let keep_env_err = self.is_error
+                        && !i1_only
+                        && self.status.starts_with(self.t(
+                            "Не удалось загрузить окружение",
+                            "Failed to load environment",
+                        ));
+                    if !keep_env_err {
+                        self.is_error = false;
+                    }
                     if i1_only {
                         self.obf.profile = new_obf.profile;
                         self.obf.i1 = new_obf.i1;
                         self.obf.i2 = new_obf.i2;
-                        self.status = format!(
-                            "{} ({})",
-                            self.t("Сгенерирован I1", "Generated I1"),
-                            self.obf.profile
-                        );
+                        if !keep_env_err {
+                            self.status = format!(
+                                "{} ({})",
+                                self.t("Сгенерирован I1", "Generated I1"),
+                                self.obf.profile
+                            );
+                        }
                     } else {
                         self.obf = new_obf;
-                        self.status = format!(
-                            "{} AWG {} (profile={})",
-                            self.t("Применён пресет", "Applied preset"),
-                            self.obf.version,
-                            self.obf.profile
-                        );
+                        if !keep_env_err {
+                            self.status = format!(
+                                "{} AWG {} (profile={})",
+                                self.t("Применён пресет", "Applied preset"),
+                                self.obf.version,
+                                self.obf.profile
+                            );
+                        }
                     }
                 }
                 TaskResult::Preset(Err(e), _) => {

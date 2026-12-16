@@ -155,10 +155,19 @@ func LoadProviders(path string) []ProviderSpec {
 	return out
 }
 
-// SaveProviders writes the provider list to JSON.
+// SaveProviders writes the provider list to JSON (preferring the existing file location).
 func SaveProviders(path string, list []ProviderSpec) error {
-	if strings.TrimSpace(path) == "" {
-		path = DefaultProvidersFile
+	if strings.TrimSpace(path) == "" || path == DefaultProvidersFile {
+		target := DefaultProvidersFile
+		if _, err := os.Stat(target); err != nil {
+			if exe, eerr := os.Executable(); eerr == nil {
+				exeFile := filepath.Join(filepath.Dir(exe), DefaultProvidersFile)
+				if _, est := os.Stat(exeFile); est == nil {
+					target = exeFile
+				}
+			}
+		}
+		path = target
 	}
 	data, err := json.MarshalIndent(list, "", "  ")
 	if err != nil {

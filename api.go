@@ -30,10 +30,14 @@ func runAPI(ctx context.Context, args []string) int {
 
 	switch args[0] {
 	case "env":
+		providers := dns.LoadProviders("")
+		if providers == nil {
+			providers = make([]dns.ProviderSpec, 0)
+		}
 		writeJSON(map[string]any{
-			"active_vpn":      detectActiveVPNInterfaces(),
+			"active_vpn":      nonNilStrings(detectActiveVPNInterfaces()),
 			"can_bypass_mark": warp.CanSetMark(),
-			"providers":       dns.LoadProviders(""),
+			"providers":       providers,
 		})
 		return 0
 
@@ -265,15 +269,15 @@ func runAPI(ctx context.Context, args []string) int {
 				Key:        s.Key,
 				Label:      s.Label,
 				Category:   string(s.Category),
-				HealthyIPs: s.HealthyIPs,
-				DeadIPs:    s.DeadIPs,
+				HealthyIPs: nonNilStrings(s.HealthyIPs),
+				DeadIPs:    nonNilStrings(s.DeadIPs),
 				TotalNodes: len(s.HealthyIPs) + len(s.DeadIPs),
 				WebMs:      s.AvgWebLatency.Milliseconds(),
 				HTTPSMs:    s.AvgHTTPSLatency.Milliseconds(),
 				StabOK:     s.StabilityOK,
 				StabTotal:  s.StabilityTotal,
 				Exit:       s.ExitSummary,
-				Tags:       s.Tags,
+				Tags:       nonNilStrings(s.Tags),
 			})
 		}
 		writeJSON(map[string]any{"services": out})
@@ -347,6 +351,13 @@ func runAPI(ctx context.Context, args []string) int {
 		writeJSON(apiError{Error: fmt.Sprintf("unknown api command %q", args[0])})
 		return 1
 	}
+}
+
+func nonNilStrings(in []string) []string {
+	if in == nil {
+		return make([]string, 0)
+	}
+	return in
 }
 
 func writeJSON(v any) {
