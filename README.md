@@ -1,77 +1,107 @@
-# warpforge
+<h1 align="center">warpforge</h1>
 
-Утилита и лёгкий **egui-GUI** (`warpforge-gui`) для генерации рабочих конфигов **Cloudflare WARP (AmneziaWG 1.5 / 2.0 / 3.0 / 3.1)** со встроенным сканером эндпоинтов, проверкой сеток DNS/SmartDNS и тестированием готовой связки в памяти (без создания системного интерфейса и изменения маршрутов ОС).
+<p align="center">
+  CLI utility and lightweight <strong>egui</strong> GUI (<code>warpforge-gui</code>) for generating working <strong>Cloudflare WARP (AmneziaWG 1.5 / 2.0 / 3.0 / 3.1)</strong> configs with in-memory endpoint &amp; SmartDNS scanning and smoke testing (without creating an OS interface or modifying system routes).
+</p>
 
-## Возможности
-- **Лёгкий GUI на `egui` (`warpforge-gui`):** все настройки доступны сразу на одном экране (тип конфига `WARP 1.5 / 2.0 / 3.0 / 3.1`, кастомные `I1`/`I2`, `Jc`/`Jmin`/`Jmax`, `S1..S4`, `H1..H4`, `MTU`, `PersistentKeepalive`, `IPv6`, параметры AWG 3.0/3.1). Никакого автоматического скана при запуске — сканирование эндпоинтов и DNS запускается только по кнопке.
-- **Локальная генерация ключей и прямая регистрация:** пара X25519 генерируется на ПК, приватный ключ никуда не отправляется; регистрация идёт напрямую через официальный API Cloudflare (`api.devices.cloudflare.com`), с опциональным `--proxy` и кэшированием аккаунта.
-- **Скан эндпоинтов с выбором пользователя:** параллельный перебор пулов WARP через изолированный `netstack` (`amneziawg-go/v3`) с отображением пинга, потерь, пограничного узла (`NODE`) и `EXIT IP`. Пользователь сам выбирает нужный эндпоинт (или вводит свой).
-- **Выбор и проверка DNS по сеткам сервисов:**
-  - Встроенный список сервисов (`Geohide DNS` с сеткой из 7 узлов, `dns.wlrus.cfd`, `dns.bezmezhau.com`, `d.webshiftvpn.ru`, `dns.dagami.ru`, `dns.malw.link`, `dns.geodema.love`, `dns.dns-ai.ru`, `dns.magicdns.ru`, `dns.zapret.moe`, плюс `Cloudflare`, `Google DNS`, `Quad9`);
-  - Можно сразу выбрать нужный сервис или просканировать все доступные внутри туннеля в памяти; мёртвые узлы внутри выбранной сетки автоматически отсеиваются, а все живые IP сервиса попадают в `DNS = ...`;
-  - Разделение на категории (`SmartDNS [IPv4-clean]`, `SmartDNS [IPv6/AAAA]`, `SmartDNS [Partial/Special]`, `Standard (no geo-bypass)`, `Unavailable / DoH-only`).
-- **Финальный Smoke Test в памяти:** проверка `cdn-cgi/trace`, YouTube, Telegram, Gemini и API прямо через выбранные `Endpoint + DNS` внутри `netstack`.
+<p align="center">
+  <a href="https://github.com/kilobyt1/warpforge/releases/latest"><img src="https://img.shields.io/github/v/release/kilobyt1/warpforge" alt="Release"></a>
+  <a href="https://github.com/kilobyt1/warpforge/actions/workflows/release.yml"><img src="https://github.com/kilobyt1/warpforge/actions/workflows/release.yml/badge.svg" alt="Build and Release"></a>
+  <a href="https://github.com/kilobyt1/warpforge/releases"><img src="https://img.shields.io/github/downloads/kilobyt1/warpforge/total" alt="Downloads"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/kilobyt1/warpforge" alt="License"></a>
+  <a href="https://t.me/+_jsj3pvTqwc4Yzg6"><img src="https://img.shields.io/badge/Telegram-Chat-26A5E4?logo=telegram&logoColor=white" alt="Telegram Chat"></a>
+</p>
 
-## Сборка
+<p align="center">
+  Documentation: <strong>🇬🇧 English</strong> · <a href="README.ru.md">🇷🇺 Русский</a>
+</p>
+
+## Features
+- **Lightweight `egui` GUI (`warpforge-gui`):** all parameters are available on a single screen (`WARP 1.5 / 2.0 / 3.0 / 3.1` presets, `I1`/`I2` profiles or custom domain/text generation, `Jc`/`Jmin`/`Jmax`, `S1..S4`, `H1..H4`, `MTU`, `PersistentKeepalive`, `IPv6`, AWG 3.0/3.1 timings, live editable `.conf` preview, task cancellation, and `RU / EN` switcher). No automatic network scan runs at startup — endpoint and DNS checks start only when clicked.
+- **Local key generation & Cloudflare registration:** X25519 keypair is generated locally and the private key never leaves your machine; registration talks directly to Cloudflare's official API (`api.devices.cloudflare.com`) with optional `--proxy` and local account caching (`warp-account.json`) that reuses keys across routine operations without unintended rotation.
+- **User-selected WARP endpoints:** parallel probing of WARP pools inside isolated in-memory `amneziawg-go/v3` `netstack` tunnels showing ping, packet loss, edge colo (`NODE`), and `EXIT IP`. Pick any working endpoint or enter your own.
+- **Per-service DNS / SmartDNS grid scanning:**
+  - Built-in catalog (`Geohide DNS` 7-node grid, `dns.wlrus.cfd`, `dns.bezmezhau.com`, `d.webshiftvpn.ru`, `dns.dagami.ru`, `dns.malw.link`, `dns.geodema.love`, `dns.dns-ai.ru`, `dns.magicdns.ru`, `dns.zapret.moe`, plus `Cloudflare`, `Google DNS`, `Quad9`) stored in editable `dns-providers.json`;
+  - Scan a single provider grid or all services inside the tunnel in memory; dead nodes are filtered out automatically and healthy nodes are placed into `DNS = ...`;
+  - Classified by behavior: `SmartDNS [IPv4-clean]`, `SmartDNS [IPv6/AAAA]`, `SmartDNS [Partial/Special]`, `Standard (no geo-bypass)`, `Unavailable / DoH-only`.
+- **In-memory Smoke Test:** tests `cdn-cgi/trace`, YouTube, Telegram, Gemini, and API connectivity through the selected `Endpoint + DNS` inside `netstack` before exporting.
+
+## Download
+Prebuilt archives for `windows-amd64`, `windows-arm64`, `linux-amd64`, and `linux-arm64` are available on the [Releases page](https://github.com/kilobyt1/warpforge/releases/latest).
+
+Extract the archive and keep `warpforge`, `warpforge-gui`, and `dns-providers.json` in the same folder.
+
+## Build from Source
 
 CLI + backend (`warpforge`):
 ```bash
 go build -o warpforge .
 ```
 
-GUI (`warpforge-gui`, рядом с `warpforge`):
+GUI (`warpforge-gui`, placed next to `warpforge`):
 ```bash
 cd gui && cargo build --release && cp target/release/warpforge-gui ../
 ```
 
-## Использование
+## Usage
 
-Запуск GUI:
+Launch GUI:
 ```bash
 ./warpforge-gui
 ```
 
-Запуск CLI:
+Launch interactive CLI:
 ```bash
 ./warpforge
 ```
 
-Если на Linux уже включён активный WireGuard/AmneziaWG туннель с `fwmark` (например, `0xca6c`), чтобы скан шёл напрямую мимо него:
+On Windows PowerShell (inside the extracted folder):
+```powershell
+.\warpforge-gui.exe
+# or CLI:
+.\warpforge.exe
+```
 
+If an active WireGuard/AmneziaWG tunnel with `fwmark` (for example `0xca6c`) is already running on Linux, pass `--bypass-mark` so probes bypass the active VPN directly:
 ```bash
 sudo ./warpforge --bypass-mark 0xca6c
 ```
-*(В GUI для этого предусмотрена галочка `Обход через SO_MARK` в верхней панели; если права `CAP_NET_ADMIN` / `root` нужны для `SO_MARK`, GUI можно запустить с `sudo -E` или временно выключить активный VPN.)*
+*(In the GUI, use the `Bypass via SO_MARK` checkbox in the top bar; if `CAP_NET_ADMIN` / `root` is required for `SO_MARK`, launch the GUI via `sudo -E ./warpforge-gui` or temporarily disable the active VPN.)*
 
-Полезные флаги CLI:
-- `-lang auto|ru|en` — язык интерфейса (также есть переключатель `RU / EN` в верхней панели GUI)
-- `-out awg-warp.conf` — путь к итоговому конфигу
-- `-version 1.5|2.0|3.0|3.1` — тип конфига AmneziaWG
-- `-keepalive 25` — `PersistentKeepalive` (`0` отключает)
-- `-mtu 1280` — MTU интерфейса
-- `-dns-service geohide|wlrus|dagami|malw|webshift|bezmezhau|cloudflare|all` — выбрать сетку конкретного DNS-сервиса без общего скана
-- `-i1 quic|dns|sip|none|custom` — профиль `I1`-маскировки
-- `-scan` — сразу запустить скан эндпоинтов в `-yes` режиме
-- `-sample 4` — количество IP из каждой `/24` подсети WARP
-- `-all-ports` — проверять расширенный список UDP-портов WARP
-- `-compare-direct` — дополнительно помечать DNS тегами `Universal-DNS` / `Tunnel-only-DNS` / `RU-only(direct)`
-- `-ipv6` — добавить IPv6-адрес и `::/0` в итоговый конфиг
-- `-yes` — автоматический неинтерактивный режим
+Useful CLI flags:
+- `-lang auto|ru|en` — interface language (GUI also has a `RU | EN` toggle)
+- `-out awg-warp.conf` — output config path
+- `-account warp-account.json` — WARP account cache JSON (empty string disables saving)
+- `-fresh` — register a fresh WARP account instead of rotating keys
+- `-proxy URL` — optional HTTP/SOCKS proxy for Cloudflare registration API
+- `-version 1.5|2.0|3.0|3.1` — AmneziaWG config preset
+- `-keepalive 25` — `PersistentKeepalive` seconds (`0` disables)
+- `-mtu 1280` — interface MTU
+- `-dns-service geohide|wlrus|dagami|malw|webshift|bezmezhau|cloudflare|all` — check a specific DNS provider grid
+- `-i1 quic|dns|sip|raw|none|custom` — `I1` obfuscation profile
+- `-i1-text example.com` — custom domain or text input for `I1` generation
+- `-awg30-random` — randomize AWG 3.0 padding and timing ranges
+- `-scan` — run endpoint scan in `-yes` non-interactive mode
+- `-sample 4` — IPs sampled per WARP `/24` subnet
+- `-all-ports` — probe extended WARP UDP ports too
+- `-compare-direct` — compare DNS inside tunnel vs direct to tag `Universal-DNS` / `Tunnel-only-DNS` / `RU-only(direct)`
+- `-ipv6` — include IPv6 address and `::/0` route in the generated config
+- `-yes` — non-interactive mode
 
-## Совместимость с клиентами AmneziaWG
-> Конфиги предназначены **только для клиентов AmneziaWG** (или совместимых с AWG) — стандартный клиент WireGuard не поддерживает параметры `S1..S4`, `Jc..Jmax`, `H1..H4`, `I1`.
+## AmneziaWG Client Compatibility
+> Generated configs are **for AmneziaWG clients only** (or AWG-compatible forks) — standard WireGuard clients do not support `S1..S4`, `Jc..Jmax`, `H1..H4`, `I1`, etc.
 
-| Режим в `warpforge` | Что включает | Минимальный клиент AmneziaWG |
+| Preset in `warpforge` | Included Parameters | Minimum AmneziaWG Client |
 | --- | --- | --- |
 | `WARP 1.5` | `S1`, `S2`, `Jc..Jmax`, `H1..H4`, `I1` | AmneziaWG `1.0+` |
-| `WARP 2.0` | + `S3`, `S4`, динамический QUIC `I1` | AmneziaWG `2.0+` |
-| `WARP 3.0` | + `ContentPaddingAddition`, тайминги рекея, SIP `I1`/`I2` | AmneziaWG `3.0+` |
+| `WARP 2.0` | + `S3`, `S4`, dynamic QUIC `I1` | AmneziaWG `2.0+` |
+| `WARP 3.0` | + `ContentPaddingAddition`, rekey timings, SIP `I1`/`I2` | AmneziaWG `3.0+` |
 | `WARP 3.1` | + `RandomTrailers = on`, `DisableCookies = on` | AmneziaWG `3.1+` |
 
-## Credits / Вдохновение и зависимости
-- [amnezia-vpn/amneziawg-go](https://github.com/amnezia-vpn/amneziawg-go) — userspace-движок AmneziaWG и `netstack`
-- [vernette/warpscout](https://github.com/vernette/warpscout) — идея in-memory сканирования WARP через `netstack`, пулы WARP-подсетей и схема `I1`-профилей
-- `warp-generation-config.github.io` — пресеты и диапазоны рандомизации параметров AWG 3.0 / 3.1
+## Credits
+- [amnezia-vpn/amneziawg-go](https://github.com/amnezia-vpn/amneziawg-go) — AmneziaWG userspace engine & `netstack`
+- [vernette/warpscout](https://github.com/vernette/warpscout) — in-memory WARP endpoint probing architecture, WARP IP pools, and `I1` packet profiles inspiration
+- `warp-generation-config.github.io` — AWG 3.0 / 3.1 presets and randomization parameter ranges
 
-## Лицензия
-Проект распространяется под лицензией **GNU General Public License v3.0 (GPL-3.0)** — см. файл [LICENSE](LICENSE). Исходный код: https://github.com/kilobyt1/warpforge
+## License
+Licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see [LICENSE](LICENSE).
