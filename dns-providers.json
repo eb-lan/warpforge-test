@@ -1,0 +1,90 @@
+[
+  {
+    "key": "geohide",
+    "label": "Geohide DNS",
+    "static_ips": [
+      "5.175.161.3",
+      "5.175.161.40",
+      "37.221.93.128",
+      "37.221.93.141",
+      "31.25.239.132",
+      "143.20.64.192",
+      "45.13.237.213"
+    ],
+    "standard": false
+  },
+  {
+    "key": "wlrus",
+    "label": "dns.wlrus.cfd",
+    "host": "dns.wlrus.cfd",
+    "standard": false
+  },
+  {
+    "key": "bezmezhau",
+    "label": "dns.bezmezhau.com",
+    "host": "dns.bezmezhau.com",
+    "standard": false
+  },
+  {
+    "key": "webshift",
+    "label": "d.webshiftvpn.ru",
+    "host": "d.webshiftvpn.ru",
+    "standard": false
+  },
+  {
+    "key": "dagami",
+    "label": "dns.dagami.ru",
+    "host": "dns.dagami.ru",
+    "standard": false
+  },
+  {
+    "key": "malw",
+    "label": "dns.malw.link",
+    "host": "dns.malw.link",
+    "standard": false
+  },
+  {
+    "key": "geodema",
+    "label": "dns.geodema.love",
+    "host": "dns.geodema.love",
+    "standard": false
+  },
+  {
+    "key": "dns-ai",
+    "label": "dns.dns-ai.ru",
+    "host": "dns.dns-ai.ru",
+    "standard": false,
+    "note": "often RU-IP only"
+  },
+  {
+    "key": "magicdns",
+    "label": "dns.magicdns.ru",
+    "host": "dns.magicdns.ru",
+    "standard": false
+  },
+  {
+    "key": "zapret",
+    "label": "dns.zapret.moe",
+    "host": "dns.zapret.moe",
+    "standard": false,
+    "note": "often DoH-only"
+  },
+  {
+    "key": "cloudflare",
+    "label": "Cloudflare",
+    "static_ips": ["1.1.1.1", "1.0.0.1"],
+    "standard": true
+  },
+  {
+    "key": "google",
+    "label": "Google DNS",
+    "static_ips": ["8.8.8.8", "8.8.4.4"],
+    "standard": true
+  },
+  {
+    "key": "quad9",
+    "label": "Quad9",
+    "static_ips": ["9.9.9.9"],
+    "standard": true
+  }
+]

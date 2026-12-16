@@ -1,0 +1,16 @@
+# Generated configs and account credentials (NEVER commit!)
+*.conf
+warp-account.json
+*-account.json
+
+# Compiled binaries
+/warpforge
+/warpforge.exe
+/warpforge-gui
+/warpforge-gui.exe
+*.tmp
+*.bak
+
+# Rust / Cargo build outputs
+/gui/target/
+**/*.rs.bk
