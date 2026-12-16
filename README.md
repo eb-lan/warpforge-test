@@ -57,3 +57,18 @@ sudo ./warpforge --bypass-mark 0xca6c
 - `-compare-direct` — дополнительно помечать DNS тегами `Universal-DNS` / `Tunnel-only-DNS` / `RU-only(direct)`
 - `-ipv6` — добавить IPv6-адрес и `::/0` в итоговый конфиг
 - `-yes` — автоматический неинтерактивный режим
+
+## Совместимость с клиентами AmneziaWG
+> Конфиги предназначены **только для клиентов AmneziaWG** (или совместимых с AWG) — стандартный клиент WireGuard не поддерживает параметры `S1..S4`, `Jc..Jmax`, `H1..H4`, `I1`.
+
+| Режим в `warpforge` | Что включает | Минимальный клиент AmneziaWG |
+| --- | --- | --- |
+| `WARP 1.5` | `S1`, `S2`, `Jc..Jmax`, `H1..H4`, `I1` | AmneziaWG `1.0+` |
+| `WARP 2.0` | + `S3`, `S4`, динамический QUIC `I1` | AmneziaWG `2.0+` |
+| `WARP 3.0` | + `ContentPaddingAddition`, тайминги рекея, SIP `I1`/`I2` | AmneziaWG `3.0+` |
+| `WARP 3.1` | + `RandomTrailers = on`, `DisableCookies = on` | AmneziaWG `3.1+` |
+
+## Credits / Вдохновение и зависимости
+- [amnezia-vpn/amneziawg-go](https://github.com/amnezia-vpn/amneziawg-go) — userspace-движок AmneziaWG и `netstack`
+- [vernette/warpscout](https://github.com/vernette/warpscout) — идея in-memory сканирования WARP через `netstack`, пулы WARP-подсетей и схема `I1`-профилей
+- `warp-generation-config.github.io` — пресеты и диапазоны рандомизации параметров AWG 3.0 / 3.1

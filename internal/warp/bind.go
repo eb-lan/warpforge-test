@@ -2,9 +2,11 @@ package warp
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/netip"
 	"strconv"
+	"sync/atomic"
 
 	"github.com/amnezia-vpn/amneziawg-go/v3/conn"
 )
@@ -12,6 +14,7 @@ import (
 type liteBind struct {
 	bypassMark uint32
 	udpConn    *net.UDPConn
+	closed     atomic.Bool
 }
 
 type endpointAddr struct {
@@ -23,9 +26,10 @@ func newLiteBind(bypassMark uint32) *liteBind {
 }
 
 func (b *liteBind) Open(port uint16) ([]conn.ReceiveFunc, uint16, error) {
+	b.closed.Store(false)
 	var lc net.ListenConfig
-	if b.bypassMark != 0 {
-		lc.Control = SocketControl(b.bypassMark, 0)
+	if ctrl := SocketControl(b.bypassMark, 0); ctrl != nil {
+		lc.Control = ctrl
 	}
 	pc, err := lc.ListenPacket(context.Background(), "udp4", net.JoinHostPort("", strconv.Itoa(int(port))))
 	if err != nil {
@@ -38,13 +42,27 @@ func (b *liteBind) Open(port uint16) ([]conn.ReceiveFunc, uint16, error) {
 }
 
 func (b *liteBind) receive(bufs [][]byte, sizes []int, eps []conn.Endpoint) (int, error) {
-	n, addr, err := b.udpConn.ReadFromUDPAddrPort(bufs[0])
-	if err != nil {
-		return 0, net.ErrClosed
+	for {
+		if b.closed.Load() {
+			return 0, net.ErrClosed
+		}
+		n, addr, err := b.udpConn.ReadFromUDPAddrPort(bufs[0])
+		if err == nil {
+			sizes[0] = n
+			eps[0] = &endpointAddr{dst: addr}
+			return 1, nil
+		}
+		if b.closed.Load() || errors.Is(err, net.ErrClosed) {
+			return 0, net.ErrClosed
+		}
+		if ne, ok := err.(net.Error); ok && ne.Timeout() {
+			continue
+		}
+		if isTransientUDPReadErr(err) {
+			continue
+		}
+		return 0, err
 	}
-	sizes[0] = n
-	eps[0] = &endpointAddr{dst: addr}
-	return 1, nil
 }
 
 func (b *liteBind) Send(bufs [][]byte, ep conn.Endpoint) error {
@@ -66,6 +84,7 @@ func (b *liteBind) ParseEndpoint(s string) (conn.Endpoint, error) {
 }
 
 func (b *liteBind) Close() error {
+	b.closed.Store(true)
 	if b.udpConn == nil {
 		return nil
 	}

@@ -223,16 +223,12 @@ func runAPI(ctx context.Context, args []string) int {
 
 		var tun *warp.Tunnel
 		if strings.TrimSpace(req.Endpoint) != "" {
-			tun, err = warp.OpenTunnel(req.Account, req.Obfuscation, mark, nil)
+			tun, err = warp.ConnectTunnel(ctx, req.Account, req.Obfuscation, req.Endpoint, mark, nil, warp.TunnelMTU)
 			if err != nil {
 				writeJSON(apiError{Error: err.Error()})
 				return 1
 			}
 			defer tun.Close()
-			if !tun.SetEndpointAndWait(ctx, req.Endpoint, 5*time.Second) {
-				writeJSON(apiError{Error: fmt.Sprintf("handshake timed out for %s", req.Endpoint)})
-				return 1
-			}
 		}
 
 		nodes, err := dns.ScanProviders(ctx, dns.ScanOptions{

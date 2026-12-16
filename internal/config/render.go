@@ -135,15 +135,11 @@ func RunSmokeTest(ctx context.Context, acct warp.Account, obf warp.Obfuscation, 
 		}
 	}
 
-	tun, err := warp.OpenTunnelWithMTU(acct, obf, bypassMark, dnsAddrs, mtu)
+	tun, err := warp.ConnectTunnel(ctx, acct, obf, endpoint, bypassMark, dnsAddrs, mtu)
 	if err != nil {
 		return warp.TraceMeta{}, nil, err
 	}
 	defer tun.Close()
-
-	if !tun.SetEndpointAndWait(ctx, endpoint, 5*time.Second) {
-		return warp.TraceMeta{}, nil, fmt.Errorf("handshake timed out for %s", endpoint)
-	}
 
 	meta, _, err := tun.FetchTrace(ctx, 5*time.Second)
 	if err != nil {

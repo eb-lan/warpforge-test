@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -20,12 +21,16 @@ import (
 )
 
 const (
-	TunnelMTU      = 1280
-	KeepaliveSec   = 25
-	handshakeKey   = "last_handshake_time_sec="
-	handshakeStart = 20 * time.Millisecond
-	handshakeMax   = 250 * time.Millisecond
+	TunnelMTU               = 1280
+	KeepaliveSec            = 25
+	DefaultHandshakeTimeout = 7 * time.Second
+	handshakeKey            = "last_handshake_time_sec="
+	handshakeStart          = 20 * time.Millisecond
+	handshakeMax            = 250 * time.Millisecond
 )
+
+// ErrHandshakeTimeout indicates the remote WARP endpoint did not complete WireGuard/AWG handshake in time.
+var ErrHandshakeTimeout = errors.New("handshake timed out")
 
 // TraceMeta holds Cloudflare WARP edge metadata retrieved inside the tunnel.
 type TraceMeta struct {
@@ -162,6 +167,25 @@ func (t *Tunnel) SetEndpointAndWait(ctx context.Context, endpoint string, timeou
 		}
 	}
 	return false
+}
+
+// ConnectTunnel opens an in-memory tunnel and connects to endpoint with automatic socket reopen retry on timeout.
+func ConnectTunnel(ctx context.Context, acct Account, obf Obfuscation, endpoint string, bypassMark uint32, dnsAddrs []netip.Addr, mtu int) (*Tunnel, error) {
+	const maxAttempts = 2
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		tun, err := OpenTunnelWithMTU(acct, obf, bypassMark, dnsAddrs, mtu)
+		if err != nil {
+			return nil, err
+		}
+		if tun.SetEndpointAndWait(ctx, endpoint, DefaultHandshakeTimeout) {
+			return tun, nil
+		}
+		tun.Close()
+	}
+	return nil, fmt.Errorf("%w with %s", ErrHandshakeTimeout, endpoint)
 }
 
 func hasHandshake(ipc string) bool {

@@ -3,6 +3,7 @@
 package warp
 
 import (
+	"errors"
 	"syscall"
 
 	"golang.org/x/sys/unix"
@@ -41,4 +42,11 @@ func SocketControl(mark uint32, maxseg int) func(network, address string, c sysc
 		}
 		return opErr
 	}
+}
+
+func isTransientUDPReadErr(err error) bool {
+	return errors.Is(err, unix.ECONNRESET) ||
+		errors.Is(err, unix.ECONNREFUSED) ||
+		errors.Is(err, unix.EMSGSIZE) ||
+		errors.Is(err, unix.ENOBUFS)
 }

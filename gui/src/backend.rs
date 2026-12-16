@@ -224,6 +224,12 @@ pub fn call_api<Req: Serialize, Resp: for<'de> Deserialize<'de>>(
 ) -> Result<Resp, String> {
     let bin = find_backend_bin();
     let mut cmd = Command::new(&bin);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
     cmd.args(["api", subcmd])
         .env("WARPFORGE_LANG", lang)
         .stdin(Stdio::piped())

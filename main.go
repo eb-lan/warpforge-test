@@ -174,6 +174,7 @@ func main() {
 	if *extraTargets != "" {
 		extra = strings.Split(*extraTargets, ",")
 	}
+	var epResults []warp.EndpointResult
 
 	if chosenEndpoint == "" {
 		doScan := *scanNow
@@ -190,7 +191,8 @@ func main() {
 
 		if doScan {
 			fmt.Printf(tr("\n[2/5] Сканирование WARP-эндпоинтов (%d IP/подсеть, воркеров: %d)...\n", "\n[2/5] Scanning WARP endpoints (%d IPs/subnet, workers: %d)...\n"), *samplePerPool, *workers)
-			epResults, err := warp.ScanEndpoints(ctx, acct, obf, warp.ScanOptions{
+			var scanErr error
+			epResults, scanErr = warp.ScanEndpoints(ctx, acct, obf, warp.ScanOptions{
 				SamplePerPool: *samplePerPool,
 				Workers:       *workers,
 				Timeout:       3 * time.Second,
@@ -199,8 +201,8 @@ func main() {
 				BypassMark:    bypassMark,
 				ExtraTargets:  extra,
 			}, nil)
-			if err != nil {
-				fatalf("%s: %v", tr("скан эндпоинтов завершился с ошибкой", "endpoint scan failed"), err)
+			if scanErr != nil {
+				fatalf("%s: %v", tr("скан эндпоинтов завершился с ошибкой", "endpoint scan failed"), scanErr)
 			}
 
 			printEndpointTable(epResults)
@@ -216,7 +218,7 @@ func main() {
 
 	// 3. DNS service grid choice & verification.
 	catalog := dns.LoadProviders(*dnsFile)
-	chosenDNS := resolveDNSSelection(ctx, reader, acct, obf, chosenEndpoint, bypassMark, catalog, *dnsArg, *dnsServiceArg, *dnsProbes, *compareDirect, *nonInteractive)
+	chosenEndpoint, chosenDNS := resolveDNSSelection(ctx, reader, acct, obf, chosenEndpoint, epResults, bypassMark, catalog, *dnsArg, *dnsServiceArg, *dnsProbes, *compareDirect, *nonInteractive)
 
 	// 4. In-memory Smoke Test.
 	if !*noSmoke {
@@ -252,6 +254,9 @@ func main() {
 	}
 	fmt.Printf(tr("\n[5/5] Конфиг сохранён: %s\n", "\n[5/5] Config saved: %s\n"), *outPath)
 	fmt.Printf("      AWG %s | Endpoint: %s | DNS: %s\n", obf.Version, chosenEndpoint, strings.Join(chosenDNS, ", "))
+	if !*nonInteractive {
+		pauseIfStandaloneConsole()
+	}
 }
 
 func flagSet(name string) bool {
@@ -265,11 +270,11 @@ func flagSet(name string) bool {
 }
 
 func promptAWGVersion(r *bufio.Reader, def string) string {
-	fmt.Println(tr("\nВыберите тип конфига AmneziaWG:", "\nSelect AmneziaWG config type:"))
-	fmt.Println(tr("  [1] WARP 1.5 (S1/S2 + I1)", "  [1] WARP 1.5 (S1/S2 + I1)"))
-	fmt.Println(tr("  [2] WARP 2.0 (S1..S4 + динамический QUIC I1)", "  [2] WARP 2.0 (S1..S4 + dynamic QUIC I1)"))
-	fmt.Println(tr("  [3] WARP 3.0 (SIP I1/I2 + ContentPaddingAddition и тайминги)", "  [3] WARP 3.0 (SIP I1/I2 + ContentPaddingAddition & timings)"))
-	fmt.Println(tr("  [4] WARP 3.1 (AWG 3.0 + RandomTrailers + DisableCookies)", "  [4] WARP 3.1 (AWG 3.0 + RandomTrailers + DisableCookies)"))
+	fmt.Println(tr("\nВыберите тип конфига AmneziaWG (не для обычного WireGuard!):", "\nSelect AmneziaWG config type (requires AmneziaWG, not plain WireGuard!):"))
+	fmt.Println(tr("  [1] WARP 1.5 (S1/S2 + I1 | клиент AmneziaWG 1.0+)", "  [1] WARP 1.5 (S1/S2 + I1 | AmneziaWG client 1.0+)"))
+	fmt.Println(tr("  [2] WARP 2.0 (S1..S4 + динамический QUIC I1 | AmneziaWG 2.0+)", "  [2] WARP 2.0 (S1..S4 + dynamic QUIC I1 | AmneziaWG 2.0+)"))
+	fmt.Println(tr("  [3] WARP 3.0 (SIP I1/I2 + ContentPaddingAddition | AmneziaWG 3.0+)", "  [3] WARP 3.0 (SIP I1/I2 + ContentPaddingAddition | AmneziaWG 3.0+)"))
+	fmt.Println(tr("  [4] WARP 3.1 (AWG 3.0 + RandomTrailers + DisableCookies | AmneziaWG 3.1+)", "  [4] WARP 3.1 (AWG 3.0 + RandomTrailers + DisableCookies | AmneziaWG 3.1+)"))
 	for {
 		fmt.Printf(tr("Тип конфига [1-4] (Enter = %s): ", "Config type [1-4] (Enter = %s): "), def)
 		line, _ := r.ReadString('\n')
@@ -315,12 +320,13 @@ func resolveDNSSelection(
 	acct warp.Account,
 	obf warp.Obfuscation,
 	endpoint string,
+	epResults []warp.EndpointResult,
 	bypassMark uint32,
 	catalog []dns.ProviderSpec,
 	dnsArg, dnsServiceArg string,
 	dnsProbes int,
 	compareDirect, nonInteractive bool,
-) []string {
+) (string, []string) {
 	if strings.TrimSpace(dnsArg) != "" {
 		var out []string
 		for _, d := range strings.Split(dnsArg, ",") {
@@ -329,7 +335,7 @@ func resolveDNSSelection(
 			}
 		}
 		fmt.Printf(tr("\n[3/5] Используются указанные DNS: %s\n", "\n[3/5] Using specified DNS: %s\n"), strings.Join(out, ", "))
-		return out
+		return endpoint, out
 	}
 
 	fmt.Printf(tr("\n[3/5] Выбор DNS-сервиса (сетки) для проверки через %s:\n", "\n[3/5] Select DNS service grid to check via %s:\n"), endpoint)
@@ -353,15 +359,7 @@ func resolveDNSSelection(
 		targetProviders = catalog
 	}
 
-	fmt.Printf(tr("  Проверка выбранных DNS внутри изолированного туннеля (%s)...\n", "  Probing selected DNS inside isolated tunnel (%s)...\n"), endpoint)
-	dnsTun, err := warp.OpenTunnel(acct, obf, bypassMark, nil)
-	if err != nil {
-		fatalf("%s: %v", tr("не удалось поднять userspace-туннель для проверки DNS", "failed to open userspace tunnel for DNS probe"), err)
-	}
-	if !dnsTun.SetEndpointAndWait(ctx, endpoint, 5*time.Second) {
-		dnsTun.Close()
-		fatalf(tr("не удалось установить handshake с %s", "handshake timed out with %s"), endpoint)
-	}
+	endpoint, dnsTun := connectWithEndpointFallback(ctx, reader, acct, obf, endpoint, epResults, bypassMark, nonInteractive)
 	defer dnsTun.Close()
 
 	nodeResults, err := dns.ScanProviders(ctx, dns.ScanOptions{
@@ -402,13 +400,79 @@ func resolveDNSSelection(
 	}
 
 	if nonInteractive {
-		return pickDefaultServiceIPs(selectable)
+		return endpoint, pickDefaultServiceIPs(selectable)
 	}
 	if len(selectable) == 1 && len(targetProviders) == 1 {
 		fmt.Printf(tr("\n  Выбрана сетка %s: %s\n", "\n  Selected grid %s: %s\n"), selectable[0].Label, strings.Join(selectable[0].HealthyIPs, ", "))
-		return selectable[0].HealthyIPs
+		return endpoint, selectable[0].HealthyIPs
 	}
-	return promptServiceChoice(reader, selectable)
+	return endpoint, promptServiceChoice(reader, selectable)
+}
+
+func connectWithEndpointFallback(
+	ctx context.Context,
+	reader *bufio.Reader,
+	acct warp.Account,
+	obf warp.Obfuscation,
+	endpoint string,
+	epResults []warp.EndpointResult,
+	bypassMark uint32,
+	nonInteractive bool,
+) (string, *warp.Tunnel) {
+	tried := map[string]bool{}
+	nextAutoIdx := 0
+
+	for {
+		fmt.Printf(tr("  Проверка выбранных DNS внутри изолированного туннеля (%s)...\n", "  Probing selected DNS inside isolated tunnel (%s)...\n"), endpoint)
+		tun, err := warp.ConnectTunnel(ctx, acct, obf, endpoint, bypassMark, nil, warp.TunnelMTU)
+		if err == nil {
+			return endpoint, tun
+		}
+
+		tried[endpoint] = true
+		fmt.Printf(tr("\n[!] Не удалось установить handshake с %s: %v\n", "\n[!] Handshake failed with %s: %v\n"), endpoint, err)
+		if strings.HasSuffix(endpoint, ":2408") {
+			fmt.Println(tr(
+				"    Подсказка: порт 2408 часто режется или нестабилен у провайдера — попробуйте другой эндпоинт или порт (500, 1701, 4500, --all-ports).",
+				"    Tip: port 2408 is frequently throttled/filtered — try another endpoint or port (500, 1701, 4500, --all-ports).",
+			))
+		}
+
+		if nonInteractive {
+			foundNext := false
+			for nextAutoIdx < len(epResults) {
+				cand := epResults[nextAutoIdx].Endpoint
+				nextAutoIdx++
+				if !tried[cand] {
+					endpoint = cand
+					foundNext = true
+					break
+				}
+			}
+			if !foundNext {
+				fatalf(tr("не удалось установить handshake ни с одним из эндпоинтов", "handshake failed with all tried endpoints"))
+			}
+			continue
+		}
+
+		if len(epResults) > 0 {
+			endpoint = promptEndpointChoice(reader, epResults)
+		} else {
+			endpoint = promptManualEndpoint(reader)
+		}
+	}
+}
+
+func promptManualEndpoint(r *bufio.Reader) string {
+	for {
+		fmt.Print(tr("\nВведите другой Endpoint (IP:port): ", "\nEnter another Endpoint (IP:port): "))
+		line, _ := r.ReadString('\n')
+		line = strings.TrimSpace(line)
+		if strings.Contains(line, ":") {
+			return line
+		}
+		fmt.Println(tr("Укажите адрес в формате IP:port.", "Enter an address in IP:port format."))
+	}
 }
 
 func promptInitialServiceChoice(r *bufio.Reader, catalog []dns.ProviderSpec) []dns.ProviderSpec {
@@ -655,5 +719,6 @@ func parseMarkChecked(s string) (uint32, error) {
 func fatalf(format string, args ...any) {
 	prefix := tr("Ошибка: ", "Error: ")
 	fmt.Fprintf(os.Stderr, prefix+format+"\n", args...)
+	pauseIfStandaloneConsole()
 	os.Exit(1)
 }

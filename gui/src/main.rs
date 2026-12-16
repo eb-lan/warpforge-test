@@ -798,7 +798,18 @@ impl WarpForgeApp {
                 ui.label(tr(lang, "Тип конфига:", "Config type:"));
                 for ver in ["1.5", "2.0", "3.0", "3.1"] {
                     let selected = self.obf.version == ver;
-                    if ui.selectable_label(selected, format!("WARP {ver}")).clicked() && !selected {
+                    let tip = match ver {
+                        "1.5" => tr(lang, "AmneziaWG 1.0+ (максимальная совместимость, без S3/S4)", "AmneziaWG 1.0+ (max compatibility, no S3/S4)"),
+                        "2.0" => tr(lang, "AmneziaWG 2.0+ (S1..S4 + QUIC I1)", "AmneziaWG 2.0+ (S1..S4 + QUIC I1)"),
+                        "3.0" => tr(lang, "AmneziaWG 3.0+ (ContentPaddingAddition и тайминги)", "AmneziaWG 3.0+ (ContentPaddingAddition & timings)"),
+                        _ => tr(lang, "AmneziaWG 3.1+ (RandomTrailers + DisableCookies)", "AmneziaWG 3.1+ (RandomTrailers + DisableCookies)"),
+                    };
+                    if ui
+                        .selectable_label(selected, format!("WARP {ver}"))
+                        .on_hover_text(tip)
+                        .clicked()
+                        && !selected
+                    {
                         self.apply_version_preset(ver);
                         let prof = if ver == "3.0" || ver == "3.1" {
                             "sip"
@@ -856,6 +867,30 @@ impl WarpForgeApp {
                     self.switch_lang(&ctx, Lang::En);
                 }
             });
+
+            let compat_hint = match self.obf.version.as_str() {
+                "1.5" => tr(
+                    lang,
+                    "Режим WARP 1.5 -> нужен клиент AmneziaWG 1.0+ (не обычный WireGuard)",
+                    "Mode WARP 1.5 -> requires AmneziaWG client 1.0+ (not plain WireGuard)",
+                ),
+                "2.0" => tr(
+                    lang,
+                    "Режим WARP 2.0 -> нужен клиент AmneziaWG 2.0+ (S1..S4 + QUIC I1, не обычный WireGuard)",
+                    "Mode WARP 2.0 -> requires AmneziaWG client 2.0+ (S1..S4 + QUIC I1, not plain WireGuard)",
+                ),
+                "3.0" => tr(
+                    lang,
+                    "Режим WARP 3.0 -> нужен клиент AmneziaWG 3.0+ (для старых клиентов выберите 2.0 или 1.5)",
+                    "Mode WARP 3.0 -> requires AmneziaWG client 3.0+ (use 2.0 or 1.5 for older clients)",
+                ),
+                _ => tr(
+                    lang,
+                    "Режим WARP 3.1 -> нужен клиент AmneziaWG 3.1+ (для старых клиентов выберите 2.0 или 1.5)",
+                    "Mode WARP 3.1 -> requires AmneziaWG client 3.1+ (use 2.0 or 1.5 for older clients)",
+                ),
+            };
+            ui.small(compat_hint);
 
             if !self.active_vpn.is_empty() {
                 ui.horizontal_wrapped(|ui| {
