@@ -1,4 +1,6 @@
-use std::io::Write;
+use std::io::{Read, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
@@ -23,7 +25,7 @@ pub struct Account {
     pub ipv6: String,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Obfuscation {
     pub version: String,
     pub profile: String,
@@ -93,7 +95,7 @@ impl Default for Obfuscation {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RenderOptions {
     pub endpoint: String,
     pub dns: Vec<String>,
@@ -189,6 +191,10 @@ struct ApiErr {
 
 pub fn find_backend_bin() -> PathBuf {
     let bin_name = if cfg!(windows) { "warpforge.exe" } else { "warpforge" };
+    #[cfg(test)]
+    if let Some(dir) = std::env::var_os("WARPFORGE_TEST_DIR") {
+        return PathBuf::from(dir).join(bin_name);
+    }
 
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
@@ -229,10 +235,16 @@ pub fn find_backend_bin() -> PathBuf {
 }
 
 pub fn call_api<Req: Serialize, Resp: for<'de> Deserialize<'de>>(
+    cancel: &AtomicBool,
     subcmd: &str,
     lang: &str,
     req: Option<&Req>,
 ) -> Result<Resp, String> {
+    let cancelled = if lang == "ru" { "Отменено" } else { "Cancelled" };
+    if cancel.load(Ordering::Relaxed) {
+        return Err(cancelled.into());
+    }
+    let payload = req.map(serde_json::to_vec).transpose().map_err(|e| e.to_string())?;
     let bin = find_backend_bin();
     let mut cmd = Command::new(&bin);
     #[cfg(windows)]
@@ -245,31 +257,49 @@ pub fn call_api<Req: Serialize, Resp: for<'de> Deserialize<'de>>(
         .env("WARPFORGE_LANG", lang)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        .stderr(Stdio::null());
 
     let mut child = cmd
         .spawn()
         .map_err(|e| format!("Failed to launch {}: {e}", bin.display()))?;
 
-    if let Some(mut stdin) = child.stdin.take() {
-        if let Some(body) = req {
-            let payload = serde_json::to_vec(body).map_err(|e| e.to_string())?;
-            stdin.write_all(&payload).map_err(|e| e.to_string())?;
-        }
-    }
-
-    let output = child.wait_with_output().map_err(|e| e.to_string())?;
-    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if !output.status.success() {
-        if let Ok(err_obj) = serde_json::from_str::<ApiErr>(&stdout) {
+    // Drain both pipes independently of the watchdog, even for large DNS results.
+    let mut input = child.stdin.take().unwrap();
+    let mut output = child.stdout.take().unwrap();
+    let writer = std::thread::spawn(move || input.write_all(payload.as_deref().unwrap_or_default()));
+    let reader = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        output.read_to_end(&mut bytes).map(|_| bytes)
+    });
+    let timeout = Duration::from_secs(if subcmd.starts_with("scan-") { 1800 } else { 120 });
+    let start = Instant::now();
+    let status = loop {
+        let reason = match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Err(e) => e.to_string(),
+            Ok(None) if cancel.load(Ordering::Relaxed) => cancelled.to_string(),
+            Ok(None) if start.elapsed() >= timeout => format!("{subcmd}: timeout"),
+            Ok(None) => {
+                std::thread::sleep(Duration::from_millis(40));
+                continue;
+            }
+        };
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(reason);
+    };
+    let written = writer.join().map_err(|_| "stdin worker failed")?;
+    let stdout = reader.join().map_err(|_| "stdout worker failed")?.map_err(|e| e.to_string())?;
+    if !status.success() {
+        if let Ok(err_obj) = serde_json::from_slice::<ApiErr>(&stdout) {
             return Err(err_obj.error);
         }
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        return Err(if !stdout.is_empty() { stdout } else { stderr });
+        return Err(format!("{subcmd}: {status}"));
     }
-
-    serde_json::from_str::<Resp>(&stdout)
-        .map_err(|e| format!("JSON parse error ({subcmd}): {e}\n{stdout}"))
+    written.map_err(|e| e.to_string())?;
+    // Responses may contain a private key or an account token.
+    serde_json::from_slice::<Resp>(&stdout)
+        .map_err(|e| format!("JSON error ({subcmd}, {}:{})", e.line(), e.column()))
 }
 
 #[cfg(test)]

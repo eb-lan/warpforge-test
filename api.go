@@ -71,11 +71,27 @@ func runAPI(ctx context.Context, args []string) int {
 		var req struct {
 			AccountPath string `json:"account_path"`
 			Fresh       bool   `json:"fresh"`
+			Reuse       bool   `json:"reuse"`
 			Proxy       string `json:"proxy"`
 			BypassMark  string `json:"bypass_mark"`
 		}
 		if len(raw) > 0 {
-			_ = json.Unmarshal(raw, &req)
+			if err := json.Unmarshal(raw, &req); err != nil {
+				writeJSON(apiError{Error: err.Error()})
+				return 1
+			}
+		}
+		// Automatic GUI actions must not rotate a key used by an exported config.
+		if req.Reuse && !req.Fresh && req.AccountPath != "" {
+			acct, err := warp.LoadAccount(req.AccountPath)
+			if err == nil {
+				writeJSON(acct)
+				return 0
+			}
+			if !os.IsNotExist(err) {
+				writeJSON(apiError{Error: err.Error()})
+				return 1
+			}
 		}
 		mark, err := parseMarkChecked(req.BypassMark)
 		if err != nil {
@@ -93,7 +109,10 @@ func runAPI(ctx context.Context, args []string) int {
 			return 1
 		}
 		if req.AccountPath != "" {
-			_ = warp.SaveAccount(req.AccountPath, acct)
+			if err := warp.SaveAccount(req.AccountPath, acct); err != nil {
+				writeJSON(apiError{Error: err.Error()})
+				return 1
+			}
 		}
 		writeJSON(acct)
 		return 0
