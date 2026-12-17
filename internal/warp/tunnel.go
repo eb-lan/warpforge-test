@@ -32,12 +32,23 @@ const (
 // ErrHandshakeTimeout indicates the remote WARP endpoint did not complete WireGuard/AWG handshake in time.
 var ErrHandshakeTimeout = errors.New("handshake timed out")
 
-// TraceMeta holds Cloudflare WARP edge metadata retrieved inside the tunnel.
+// TraceMeta holds Cloudflare WARP edge metadata retrieved from cdn-cgi/trace.
 type TraceMeta struct {
-	ExitIP string
-	Colo   string
-	Loc    string
-	Warp   string
+	ExitIP    string
+	Colo      string
+	Loc       string
+	Warp      string
+	TraceMS   int64
+	ConnectMS int64
+}
+
+// Active reports whether Cloudflare explicitly confirmed WARP traffic (on or plus).
+func (meta TraceMeta) Active() bool {
+	return meta.Warp == "on" || meta.Warp == "plus"
+}
+
+func noRedirect(*http.Request, []*http.Request) error {
+	return http.ErrUseLastResponse
 }
 
 // Tunnel wraps an in-memory AmneziaWG userspace device + gVisor netstack.
@@ -203,6 +214,25 @@ func hasHandshake(ipc string) bool {
 
 // FetchTrace queries https://1.1.1.1/cdn-cgi/trace inside the tunnel without needing DNS.
 func (t *Tunnel) FetchTrace(ctx context.Context, timeout time.Duration) (TraceMeta, time.Duration, error) {
+	return fetchTrace(ctx, t.client, timeout)
+}
+
+// CurrentTrace queries Cloudflare Trace over the host's current network route (not inside WARP).
+func CurrentTrace(ctx context.Context, bypassMark uint32) (TraceMeta, error) {
+	client, err := NewDirectHTTPClient("", bypassMark, 5*time.Second)
+	if err != nil {
+		return TraceMeta{}, err
+	}
+	client.CheckRedirect = noRedirect
+	if tr, ok := client.Transport.(*http.Transport); ok {
+		tr.DisableKeepAlives = true
+		defer tr.CloseIdleConnections()
+	}
+	meta, _, err := fetchTrace(ctx, client, 5*time.Second)
+	return meta, err
+}
+
+func fetchTrace(ctx context.Context, client *http.Client, timeout time.Duration) (TraceMeta, time.Duration, error) {
 	reqCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
@@ -212,17 +242,23 @@ func (t *Tunnel) FetchTrace(ctx context.Context, timeout time.Duration) (TraceMe
 	}
 
 	t0 := time.Now()
-	resp, err := t.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return TraceMeta{}, 0, err
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if resp.StatusCode != http.StatusOK {
+		return TraceMeta{}, 0, fmt.Errorf("Cloudflare trace HTTP %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4097))
 	if err != nil {
 		return TraceMeta{}, 0, err
 	}
 	rtt := time.Since(t0)
+	if len(body) > 4096 {
+		return TraceMeta{}, rtt, errors.New("oversized Cloudflare trace response")
+	}
 
 	var meta TraceMeta
 	for _, line := range strings.Split(string(body), "\n") {
@@ -244,7 +280,31 @@ func (t *Tunnel) FetchTrace(ctx context.Context, timeout time.Duration) (TraceMe
 	if meta.Colo == "" {
 		return meta, rtt, fmt.Errorf("missing colo in trace response")
 	}
+	if ip, err := netip.ParseAddr(meta.ExitIP); err != nil || !ip.IsGlobalUnicast() || ip.Zone() != "" {
+		return TraceMeta{}, rtt, errors.New("missing or invalid exit IP in trace response")
+	}
+	if !traceCode(meta.Colo, 3) || (meta.Loc != "" && !traceCode(meta.Loc, 2)) {
+		return TraceMeta{}, rtt, fmt.Errorf("invalid region code in trace response")
+	}
+	switch meta.Warp {
+	case "on", "plus", "off":
+	default:
+		meta.Warp = "unknown"
+	}
+	meta.TraceMS = rtt.Milliseconds()
 	return meta, rtt, nil
+}
+
+func traceCode(code string, size int) bool {
+	if len(code) != size {
+		return false
+	}
+	for _, v := range code {
+		if v < 'A' || v > 'Z' {
+			return false
+		}
+	}
+	return true
 }
 
 // PingInside sends ICMP echoes to dst (e.g. 1.1.1.1) inside the tunnel to measure RTT and loss.
@@ -330,7 +390,11 @@ func (t *Tunnel) ProbeHTTPS(ctx context.Context, method, urlStr, pinIP string, b
 				if port == "" {
 					port = "443"
 				}
-				return t.tnet.DialContext(dctx, "tcp4", net.JoinHostPort(pinIP, port))
+				netw := "tcp4"
+				if paddr, perr := netip.ParseAddr(strings.TrimSpace(pinIP)); perr == nil && paddr.Is6() {
+					netw = "tcp6"
+				}
+				return t.tnet.DialContext(dctx, netw, net.JoinHostPort(pinIP, port))
 			}
 			return t.tnet.DialContext(dctx, network, addr)
 		},

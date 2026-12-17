@@ -1,4 +1,6 @@
 use super::*;
+use crate::model::{provider_key, provider_target, smoke_status_label, valid_route, SmokeTone};
+use backend::SmokeCheck;
 use std::fs;
 use std::time::{Duration, Instant};
 
@@ -140,9 +142,50 @@ fn offline_render_reuses_account_and_saves_exact_edits() {
     app.conf_preview.push_str("# manual edit\n");
     app.preview_edited = true;
     let expected = app.conf_preview.clone();
+    app.spawn_render(ctx.clone(), true);
+    finish(&mut app);
+    assert!(!app.is_error, "{}", app.status);
+    assert_eq!(fs::read_to_string(&conf).unwrap(), expected);
+
+    // A second save without Overwrite must auto-number to -1 and preserve both files.
+    let conf_one = dir.join("изменённый-1.conf");
+    app.spawn_render(ctx.clone(), true);
+    finish(&mut app);
+    assert!(!app.is_error, "{}", app.status);
+    assert!(app.status.contains("изменённый-1.conf"), "{}", app.status);
+    assert_eq!(fs::read_to_string(&conf).unwrap(), expected);
+    assert_eq!(fs::read_to_string(&conf_one).unwrap(), expected);
+
+    // Overwrite enabled updates the original file in place.
+    let updated = format!("{expected}# overwritten\n");
+    app.conf_preview = updated.clone();
+    app.overwrite = true;
     app.spawn_render(ctx, true);
     finish(&mut app);
-    assert_eq!(fs::read_to_string(&conf).unwrap(), expected);
-    fs::remove_file(conf).unwrap();
-    fs::remove_dir(dir).unwrap();
+    assert!(!app.is_error, "{}", app.status);
+    assert_eq!(fs::read_to_string(&conf).unwrap(), updated);
+
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn smoke_status_labels_classify_http_and_dns_errors() {
+    let mk = |status: &str, code: i32, err: &str| SmokeCheck {
+        status: status.into(),
+        code,
+        err: err.into(),
+        ..Default::default()
+    };
+
+    assert_eq!(smoke_status_label(&mk("ok", 204, ""), Lang::En), ("OK (204)".into(), SmokeTone::Ok));
+    assert_eq!(smoke_status_label(&mk("auth_required", 401, ""), Lang::Ru), ("API 401".into(), SmokeTone::Ok));
+    assert_eq!(smoke_status_label(&mk("blocked_or_waf", 403, "http 403"), Lang::En), ("Blocked/WAF 403".into(), SmokeTone::Error));
+    assert_eq!(smoke_status_label(&mk("rate_limited", 429, ""), Lang::Ru), ("Rate Limit 429".into(), SmokeTone::Warn));
+    assert_eq!(smoke_status_label(&mk("dns_error", 0, "nxdomain"), Lang::En), ("DNS err".into(), SmokeTone::Error));
+    assert_eq!(smoke_status_label(&mk("no_aaaa", 0, ""), Lang::Ru), ("Нет AAAA".into(), SmokeTone::Warn));
+    assert_eq!(smoke_status_label(&mk("no_aaaa", 0, ""), Lang::En), ("No AAAA".into(), SmokeTone::Warn));
+    assert_eq!(
+        smoke_status_label(&mk("network_error", 0, "i/o timeout"), Lang::Ru),
+        ("Таймаут".into(), SmokeTone::Error)
+    );
 }

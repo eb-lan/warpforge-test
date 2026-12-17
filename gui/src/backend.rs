@@ -149,6 +149,10 @@ pub struct ServiceResult {
     pub healthy_ips: Vec<String>,
     #[serde(default, deserialize_with = "de_null_default")]
     pub dead_ips: Vec<String>,
+    #[serde(default, deserialize_with = "de_null_default")]
+    pub healthy_v6_ips: Vec<String>,
+    #[serde(default, deserialize_with = "de_null_default")]
+    pub dead_v6_ips: Vec<String>,
     pub total_nodes: usize,
     pub web_ms: i64,
     pub https_ms: i64,
@@ -156,32 +160,94 @@ pub struct ServiceResult {
     pub stab_total: usize,
     #[serde(default, deserialize_with = "de_null_default")]
     pub exit: String,
+    #[serde(default)]
+    pub v6_https_ms: i64,
+    #[serde(default)]
+    pub v6_stab_ok: usize,
+    #[serde(default)]
+    pub v6_stab_total: usize,
+    #[serde(default, deserialize_with = "de_null_default")]
+    pub v6_exit: String,
     #[serde(default, deserialize_with = "de_null_default")]
     pub tags: Vec<String>,
 }
 
-#[derive(Clone, Debug, Deserialize)]
-pub struct SmokeMeta {
-    pub exit_ip: String,
-    pub colo: String,
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct RouteInfo {
+    #[serde(default)]
+    pub available: bool,
+    #[serde(default, deserialize_with = "de_null_default")]
     pub loc: String,
+    #[serde(default, deserialize_with = "de_null_default")]
+    pub colo: String,
+    #[serde(default, deserialize_with = "de_null_default")]
+    pub warp: String,
+    #[serde(default)]
+    pub trace_ms: i64,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct SmokeMeta {
+    #[serde(default, deserialize_with = "de_null_default")]
+    pub exit_ip: String,
+    #[serde(default, deserialize_with = "de_null_default")]
+    pub colo: String,
+    #[serde(default, deserialize_with = "de_null_default")]
+    pub loc: String,
+    #[serde(default, deserialize_with = "de_null_default")]
+    pub warp: String,
+    #[serde(default)]
+    pub trace_ms: i64,
+    #[serde(default)]
+    pub connect_ms: i64,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
 pub struct SmokeCheck {
+    #[serde(default, deserialize_with = "de_null_default")]
     pub target: String,
+    #[serde(default, deserialize_with = "de_null_default")]
     pub resolved: String,
+    #[serde(default)]
     pub code: i32,
+    #[serde(default, deserialize_with = "de_null_default")]
+    pub status: String,
+    #[serde(default)]
     pub rtt_ms: i64,
     #[serde(default)]
+    pub dns_ms: i64,
+    #[serde(default)]
+    pub dns_attempts: i32,
+    #[serde(default, deserialize_with = "de_null_default")]
+    pub dns_server: String,
+    #[serde(default)]
+    pub via_smart_dns: bool,
+    #[serde(default, deserialize_with = "de_null_default")]
+    pub detail: String,
+    #[serde(default, deserialize_with = "de_null_default")]
     pub err: String,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize)]
 pub struct SmokeResponse {
+    #[serde(default)]
     pub meta: SmokeMeta,
     #[serde(default, deserialize_with = "de_null_default")]
     pub checks: Vec<SmokeCheck>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct RenderResponse {
+    #[serde(default, deserialize_with = "de_null_default")]
+    pub conf: String,
+    #[serde(default, deserialize_with = "de_null_default")]
+    pub saved_path: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct SaveProvidersResponse {
+    #[serde(default)]
+    pub saved: usize,
 }
 
 #[derive(Deserialize)]
@@ -263,13 +329,17 @@ pub fn call_api<Req: Serialize, Resp: for<'de> Deserialize<'de>>(
         .spawn()
         .map_err(|e| format!("Failed to launch {}: {e}", bin.display()))?;
 
+    const MAX_REPLY: usize = 8 * 1024 * 1024;
     // Drain both pipes independently of the watchdog, even for large DNS results.
     let mut input = child.stdin.take().unwrap();
-    let mut output = child.stdout.take().unwrap();
+    let output = child.stdout.take().unwrap();
     let writer = std::thread::spawn(move || input.write_all(payload.as_deref().unwrap_or_default()));
     let reader = std::thread::spawn(move || {
         let mut bytes = Vec::new();
-        output.read_to_end(&mut bytes).map(|_| bytes)
+        output
+            .take((MAX_REPLY + 1) as u64)
+            .read_to_end(&mut bytes)
+            .map(|_| bytes)
     });
     let timeout = Duration::from_secs(if subcmd.starts_with("scan-") { 1800 } else { 120 });
     let start = Instant::now();
@@ -290,6 +360,9 @@ pub fn call_api<Req: Serialize, Resp: for<'de> Deserialize<'de>>(
     };
     let written = writer.join().map_err(|_| "stdin worker failed")?;
     let stdout = reader.join().map_err(|_| "stdout worker failed")?.map_err(|e| e.to_string())?;
+    if stdout.len() > MAX_REPLY {
+        return Err(format!("{subcmd}: response exceeds {MAX_REPLY} bytes"));
+    }
     if !status.success() {
         if let Ok(err_obj) = serde_json::from_slice::<ApiErr>(&stdout) {
             return Err(err_obj.error);

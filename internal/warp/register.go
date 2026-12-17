@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"golang.org/x/crypto/curve25519"
+	"warpforge/internal/fileutil"
 )
 
 const (
@@ -71,13 +72,13 @@ func LoadAccount(path string) (Account, error) {
 	return a, nil
 }
 
-// SaveAccount writes the account JSON with restricted 0600 permissions.
+// SaveAccount writes the account JSON atomically with restricted 0600 permissions.
 func SaveAccount(path string, a Account) error {
 	data, err := json.MarshalIndent(a, "", "  ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, data, 0600)
+	return fileutil.WriteFileAtomic(path, data, 0600)
 }
 
 // NewDirectHTTPClient builds an HTTP client optionally using a proxy URL or SO_MARK bypass.
@@ -161,6 +162,20 @@ func RegisterWARP(ctx context.Context, client *http.Client) (Account, error) {
 		return Account{}, fmt.Errorf("PATCH /reg/%s: %w", acct.ID, err)
 	}
 	return acct, nil
+}
+
+// LoadOrRegister reuses an existing account file when !fresh, registering a new device only when absent.
+func LoadOrRegister(ctx context.Context, client *http.Client, accountPath string, fresh bool) (Account, error) {
+	if !fresh && accountPath != "" {
+		acct, err := LoadAccount(accountPath)
+		if err == nil {
+			return acct, nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return Account{}, err
+		}
+	}
+	return RegisterWARP(ctx, client)
 }
 
 // RotateOrRegister rotates the public key on an existing account file or registers fresh.

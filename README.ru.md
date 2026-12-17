@@ -24,7 +24,7 @@
   - Встроенный каталог в редактируемом `dns-providers.json` (`Geohide DNS` с сеткой из 7 узлов, `dns.wlrus.cfd`, `dns.bezmezhau.com`, `d.webshiftvpn.ru`, `dns.dagami.ru`, `dns.malw.link`, `dns.geodema.love`, `dns.dns-ai.ru`, `dns.magicdns.ru`, `dns.zapret.moe`, плюс `Cloudflare`, `Google DNS`, `Quad9`);
   - Можно сразу выбрать нужный сервис или просканировать все доступные внутри туннеля в памяти; мёртвые узлы внутри выбранной сетки автоматически отсеиваются, а все живые IP сервиса попадают в `DNS = ...`;
   - Разделение на категории (`SmartDNS [IPv4-clean]`, `SmartDNS [IPv6/AAAA]`, `SmartDNS [Partial/Special]`, `Standard (no geo-bypass)`, `Unavailable / DoH-only`).
-- **Финальный Smoke Test в памяти:** проверка `cdn-cgi/trace`, YouTube, Telegram, Gemini и API прямо через выбранные `Endpoint + DNS` внутри `netstack`.
+- **Финальный Smoke Test в памяти и проверка текущей сети:** проверяет `cdn-cgi/trace` (`warp=on|plus`, регион, время рукопожатия и trace), а также отдельно DNS и HTTPS для YouTube, Telegram, Discord, Instagram, Gemini, Antigravity API, ChatGPT и Claude прямо через выбранные `Endpoint + DNS` внутри `netstack`, плюс позволяет проверить текущую сеть без туннеля. При сохранении существующие `.conf` автоматически нумеруются (`awg-warp-1.conf`, `-2`, ...), чтобы не затирать рабочие профили без галочки `Перезаписывать` / `-overwrite`.
 
 ## Скачивание
 Готовые архивы под `windows-amd64`, `windows-arm64`, `linux-amd64` и `linux-arm64` лежат на странице [Releases](https://github.com/kilobyt1/warpforge/releases/latest).
@@ -70,9 +70,12 @@ sudo ./warpforge --bypass-mark 0xca6c
 
 Полезные флаги CLI:
 - `-lang auto|ru|en` — язык интерфейса (также есть переключатель `RU | EN` в верхней панели GUI)
-- `-out awg-warp.conf` — путь к итоговому конфигу
-- `-account warp-account.json` — файл кэша аккаунта WARP (пустая строка отключает сохранение)
-- `-fresh` — зарегистрировать новый WARP-аккаунт вместо ротации ключей
+- `-out awg-warp.conf` — путь к итоговому конфигу (если файл существует и не передан `-overwrite`, добавляется суффикс `-1`, `-2`, ...)
+- `-overwrite` — перезаписывать существующий `.conf` вместо авто-нумерации
+- `-account warp-account.json` — файл кэша аккаунта WARP (пустая строка отключает сохранение; по умолчанию ключ переиспользуется)
+- `-fresh` — зарегистрировать новый WARP-аккаунт вместо переиспользования кэша
+- `-rotate` — ротировать ключ существующего WARP-аккаунта (старые конфиги перестанут работать)
+- `-check-network` — проверить текущую сеть через Cloudflare trace (`loc`, `colo`, `warp`) без регистрации и экспорта
 - `-proxy URL` — опциональный HTTP/SOCKS прокси для регистрации через API Cloudflare
 - `-version 1.5|2.0|3.0|3.1` — тип конфига AmneziaWG
 - `-keepalive 25` — `PersistentKeepalive` (`0` отключает)
@@ -85,6 +88,7 @@ sudo ./warpforge --bypass-mark 0xca6c
 - `-sample 4` — количество IP из каждой `/24` подсети WARP
 - `-all-ports` — проверять расширенный список UDP-портов WARP
 - `-compare-direct` — дополнительно помечать DNS тегами `Universal-DNS` / `Tunnel-only-DNS` / `RU-only(direct)`
+- `-scan-ipv6` — дополнительно сканировать IPv6-узлы (`AAAA`) и проверять `AAAA`-ответы сервисов по HTTPS
 - `-ipv6` — добавить IPv6-адрес и `::/0` в итоговый конфиг
 - `-yes` — автоматический неинтерактивный режим
 

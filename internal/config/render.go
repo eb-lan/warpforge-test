@@ -1,11 +1,9 @@
 package config
 
 import (
-	"context"
 	"fmt"
 	"net/netip"
 	"strings"
-	"time"
 
 	"warpforge/internal/warp"
 )
@@ -18,6 +16,31 @@ type RenderOptions struct {
 	MTU        int      `json:"mtu"`
 	Keepalive  int      `json:"keepalive"` // 0 = omit, <0 = default (25)
 	AllowedIPs string   `json:"allowed_ips,omitempty"`
+}
+
+// NormalizeDNS trims and validates configured DNS IPs.
+func NormalizeDNS(raw []string) ([]string, error) {
+	seen := make(map[string]bool)
+	var out []string
+	for _, item := range raw {
+		s := strings.TrimSpace(item)
+		if s == "" {
+			continue
+		}
+		addr, err := netip.ParseAddr(s)
+		if err != nil || !addr.IsGlobalUnicast() || addr.Zone() != "" || addr.Is4In6() {
+			return nil, fmt.Errorf("invalid DNS IP %q", s)
+		}
+		norm := addr.String()
+		if !seen[norm] {
+			seen[norm] = true
+			out = append(out, norm)
+		}
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("at least one DNS server IP is required")
+	}
+	return out, nil
 }
 
 // RenderAmneziaWG builds a clean AmneziaWG configuration file across 1.5 / 2.0 / 3.0 / 3.1.
@@ -115,83 +138,4 @@ func writeOpt(b *strings.Builder, key, val string) {
 		return
 	}
 	fmt.Fprintf(b, "%s = %s\n", key, val)
-}
-
-// SmokeResult records a single target check inside the isolated netstack tunnel.
-type SmokeResult struct {
-	Target   string `json:"target"`
-	Resolved string `json:"resolved"`
-	Code     int    `json:"code"`
-	RTTMs    int64  `json:"rtt_ms"`
-	Err      string `json:"err,omitempty"`
-}
-
-// RunSmokeTest verifies the assembled Endpoint + DNS entirely inside an in-memory netstack tunnel.
-func RunSmokeTest(ctx context.Context, acct warp.Account, obf warp.Obfuscation, endpoint string, dnsIPs []string, mtu int, bypassMark uint32) (warp.TraceMeta, []SmokeResult, error) {
-	var dnsAddrs []netip.Addr
-	for _, s := range dnsIPs {
-		if a, err := netip.ParseAddr(strings.TrimSpace(s)); err == nil {
-			dnsAddrs = append(dnsAddrs, a)
-		}
-	}
-
-	tun, err := warp.ConnectTunnel(ctx, acct, obf, endpoint, bypassMark, dnsAddrs, mtu)
-	if err != nil {
-		return warp.TraceMeta{}, nil, err
-	}
-	defer tun.Close()
-
-	meta, _, err := tun.FetchTrace(ctx, 5*time.Second)
-	if err != nil {
-		return warp.TraceMeta{}, nil, fmt.Errorf("cdn-cgi/trace failed: %w", err)
-	}
-
-	checks := []struct {
-		label  string
-		host   string
-		url    string
-		method string
-		body   string
-	}{
-		{"YouTube", "www.youtube.com", "https://www.youtube.com/", "HEAD", ""},
-		{"Telegram", "web.telegram.org", "https://web.telegram.org/", "HEAD", ""},
-		{"Gemini", "gemini.google.com", "https://gemini.google.com/", "HEAD", ""},
-		{"Antigravity API", "daily-cloudcode-pa.googleapis.com", "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist", "POST", "{}"},
-	}
-
-	results := make([]SmokeResult, 0, len(checks))
-	for _, c := range checks {
-		tCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		ips, lerr := tun.Net().LookupContextHost(tCtx, c.host)
-		if lerr != nil || len(ips) == 0 {
-			cancel()
-			errMsg := "no DNS answer"
-			if lerr != nil {
-				errMsg = lerr.Error()
-			}
-			results = append(results, SmokeResult{Target: c.label, Err: errMsg})
-			continue
-		}
-		pin := ips[0]
-		for _, ip := range ips {
-			if a, perr := netip.ParseAddr(ip); perr == nil && a.Is4() {
-				pin = ip
-				break
-			}
-		}
-		code, _, rtt, herr := tun.ProbeHTTPS(tCtx, c.method, c.url, pin, c.body, 5*time.Second)
-		cancel()
-		sr := SmokeResult{
-			Target:   c.label,
-			Resolved: pin,
-			Code:     code,
-			RTTMs:    rtt.Milliseconds(),
-		}
-		if herr != nil {
-			sr.Err = herr.Error()
-		}
-		results = append(results, sr)
-	}
-
-	return meta, results, nil
 }

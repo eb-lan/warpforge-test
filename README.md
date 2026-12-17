@@ -24,7 +24,7 @@
   - Built-in catalog (`Geohide DNS` 7-node grid, `dns.wlrus.cfd`, `dns.bezmezhau.com`, `d.webshiftvpn.ru`, `dns.dagami.ru`, `dns.malw.link`, `dns.geodema.love`, `dns.dns-ai.ru`, `dns.magicdns.ru`, `dns.zapret.moe`, plus `Cloudflare`, `Google DNS`, `Quad9`) stored in editable `dns-providers.json`;
   - Scan a single provider grid or all services inside the tunnel in memory; dead nodes are filtered out automatically and healthy nodes are placed into `DNS = ...`;
   - Classified by behavior: `SmartDNS [IPv4-clean]`, `SmartDNS [IPv6/AAAA]`, `SmartDNS [Partial/Special]`, `Standard (no geo-bypass)`, `Unavailable / DoH-only`.
-- **In-memory Smoke Test:** tests `cdn-cgi/trace`, YouTube, Telegram, Gemini, and API connectivity through the selected `Endpoint + DNS` inside `netstack` before exporting.
+- **In-memory Smoke Test & current-route check:** verifies `cdn-cgi/trace` (`warp=on|plus`, region, handshake & trace RTT), plus separate DNS and HTTPS checks for YouTube, Telegram, Discord, Instagram, Gemini, Antigravity API, ChatGPT, and Claude inside `netstack` before exporting, alongside an optional non-tunnel `Current Network` trace check. Safe auto-numbering (`awg-warp-1.conf`, `-2`, ...) avoids overwriting existing profiles unless `--overwrite` / `Overwrite` is enabled.
 
 ## Download
 Prebuilt archives for `windows-amd64`, `windows-arm64`, `linux-amd64`, and `linux-arm64` are available on the [Releases page](https://github.com/kilobyt1/warpforge/releases/latest).
@@ -70,9 +70,12 @@ sudo ./warpforge --bypass-mark 0xca6c
 
 Useful CLI flags:
 - `-lang auto|ru|en` — interface language (GUI also has a `RU | EN` toggle)
-- `-out awg-warp.conf` — output config path
-- `-account warp-account.json` — WARP account cache JSON (empty string disables saving)
-- `-fresh` — register a fresh WARP account instead of rotating keys
+- `-out awg-warp.conf` — output config path (auto-numbers `-1`, `-2`, ... if it exists unless `-overwrite` is set)
+- `-overwrite` — overwrite an existing `.conf` instead of auto-numbering
+- `-account warp-account.json` — WARP account cache JSON (empty string disables saving; cached keys are reused by default)
+- `-fresh` — register a fresh WARP account instead of reusing cache
+- `-rotate` — rotate key on the existing WARP account (invalidates older configs)
+- `-check-network` — check current direct Cloudflare route (`loc`, `colo`, `warp`) without registering or exporting
 - `-proxy URL` — optional HTTP/SOCKS proxy for Cloudflare registration API
 - `-version 1.5|2.0|3.0|3.1` — AmneziaWG config preset
 - `-keepalive 25` — `PersistentKeepalive` seconds (`0` disables)
@@ -85,6 +88,7 @@ Useful CLI flags:
 - `-sample 4` — IPs sampled per WARP `/24` subnet
 - `-all-ports` — probe extended WARP UDP ports too
 - `-compare-direct` — compare DNS inside tunnel vs direct to tag `Universal-DNS` / `Tunnel-only-DNS` / `RU-only(direct)`
+- `-scan-ipv6` — additionally probe IPv6 (`AAAA`) DNS nodes and test IPv6 HTTPS/SmartDNS answers
 - `-ipv6` — include IPv6 address and `::/0` route in the generated config
 - `-yes` — non-interactive mode
 
